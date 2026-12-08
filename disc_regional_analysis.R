@@ -91,18 +91,21 @@ var_tab$Ratio <- round(var_tab$Repeat_SD / var_tab$Triplicate_SD, 1)
 cat(sprintf("Repeat samples: %d station-rounds\n", length(unique(rkey))))
 print(var_tab, row.names = FALSE)
 
-# RESULT: In the one sampling round with multiple (2) samples, variability in
-# salinity and temperature was only slightly more (x 1.4 and 1.2) than in the triplicates,
-# but nDIC was about 3x more (SD 35 µmol/kg against 12). This suggests the water mass at
-# each station was stable over 1-2 days, while carbon content changed substantially. This
-# effect could be amplified as biological production increases over the season.
-# Based on this, we define water masses using T and S only.
+# Uses all rounds, including round 1 (early-season training repeats on consecutive days).
+# RESULT (from round 2 only; RERUN and update now that round 1 repeats are included):
+# variability in salinity and temperature was only slightly more (x 1.4 and 1.2) than in
+# the triplicates, but nDIC was about 3x more (SD 35 µmol/kg against 12). This suggests the
+# water mass at each station was stable over 1-2 days, while carbon content changed
+# substantially. This effect could be amplified as biological production increases over
+# the season. Based on this, we define water masses using T and S only.
 
 
 #----  Step 1a: Do the R values group regionally? ------------------------------
 
-ref <- ref[ref$Round != 1, ] # Exclude round 1 to avoid spatial bias from missing stations.
-table(ref$Station, ref$Round) # check coverage
+# Round 1 is kept in ref (seasonal plots, mixing line, baselines) but excluded from the
+# clustering and robustness checks, because R9, R10 and R11 were not sampled in it and
+# its round mean would be based on a different set of stations.
+clus_rounds <- 2:max(ref$Round)
 
 #--- Cluster the R stations on seasonally adjusted salinity and temperature
 vars <- c("S_lab", "T_lab")
@@ -117,9 +120,10 @@ anom <- paste0(vars, "_anom")
 for (i in seq_along(vars))
   r[[anom[i]]] <- r[[vars[i]]] - ave(r[[vars[i]]], r$Round, FUN = function(x) mean(x, na.rm = TRUE))
 
-# Mean anomaly per station
-st <- aggregate(r[anom], by = list(Station = r$Station), FUN = mean, na.rm = TRUE)
-st$n <- as.numeric(table(r$Station)[st$Station])
+# Mean anomaly per station (clustering rounds only)
+rc <- r[r$Round %in% clus_rounds, ]
+st <- aggregate(rc[anom], by = list(Station = rc$Station), FUN = mean, na.rm = TRUE)
+st$n <- as.numeric(table(rc$Station)[st$Station])
 print(st[order(st$S_lab_anom), ], row.names = FALSE, digits = 3)
 
 # Cluster similarity measured as distance between the stations' standardized mean
@@ -146,9 +150,10 @@ r$Region   <- factor(reg_of[r$Station],   levels = reg_lv)
 ref$Region <- factor(reg_of[ref$Station], levels = reg_lv)
 print(split(names(reg_of), reg_of))                             # check membership
 
-#--- Round-by-round region means and how often the expected order holds
+#--- Round-by-round region means and how often the expected order holds (clustering rounds)
+rc <- r[r$Round %in% clus_rounds, ]
 for (v in c("S_lab", "T_lab")) {
-  tab <- tapply(r[[v]], list(Round = r$Round, Region = r$Region), mean, na.rm = TRUE)
+  tab <- tapply(rc[[v]], list(Round = rc$Round, Region = rc$Region), mean, na.rm = TRUE)
   cat("\n", v, "by round and region\n"); print(round(tab, 2))
   if (v == "S_lab") {
     cat(sprintf("Knight Inlet fresher than Village Sea: %d of %d rounds\n", sum(tab[, 1] < tab[, 2]), nrow(tab)))
@@ -158,6 +163,18 @@ for (v in c("S_lab", "T_lab")) {
     cat(sprintf("Village Sea warmer than Straits:  %d of %d rounds\n", sum(tab[, 2] > tab[, 3]), nrow(tab)))
   }
 }
+
+# Produce a list of the centre of each round (all rounds, including round 1)
+mid_day <- function(d) { u <- sort(unique(d)); u[ceiling(length(u) / 2)] }
+
+rd  <- as.Date(tapply(ref$Date, ref$Round, mid_day), origin = "1970-01-01")
+wks <- data.frame(Round     = names(rd),
+                  `Mid-Day` = format(rd, "%d %b"),
+                  Span      = as.numeric(tapply(ref$Date, ref$Round, function(d) diff(range(d)))) + 1,
+                  N         = as.numeric(tapply(ref$Date, ref$Round, function(d) length(unique(d)))),
+                  check.names = FALSE)
+print(wks, row.names = FALSE)
+
 # Strong support for grouping. Salinity order holds in all rounds; temperature order
 # in 18 of 20 comparisons. The two exceptions (Knight Inlet cooler than Village Sea) are late in
 # the season, when the Knight Inlet group got cooler AND saltier - consistent with mixing or
@@ -166,7 +183,8 @@ for (v in c("S_lab", "T_lab")) {
 
 #----  Step 1c: DIC-salinity mixing line --------------------------------------
 # DIC in this region is controlled largely by mixing between low-carbon fresh water
-# and high-carbon seawater. Fit a straight mixing line across all R-station samples.
+# and high-carbon seawater. Fit a straight mixing line across all R-station samples
+# (all rounds, including round 1; coefficients may differ slightly from 155 + 58.2 x S).
 # The intercept estimates the DIC carried by the fresh water (salinity 0).
 # Each sample's departure from the line (dDIC) is the carbon added (+) or removed (-)
 # beyond simple mixing. Preferred over nDIC, which assumes fresh water has no DIC.
@@ -201,6 +219,8 @@ par(op)
 #----  Step 1d: Do the R groupings persist seasonally? ---------------------------
 #--- Seasonal patterns by region (round means, plotted at the round's mean date)
 #--- Variables: salinity, temperature and dDIC (from the mixing line above)
+#--- All rounds. Round 1 (late April, pre-freshet) lacks R9, R10 and R11, so its
+#--- Village Sea and Straits means are based on fewer stations.
 
 d3 <- aggregate(ref["dDIC"], by = list(Station = ref$Station, Round = ref$Round), FUN = mean, na.rm = TRUE)
 r$dDIC <- NULL
@@ -293,7 +313,8 @@ site_region <- c(CP = "Knight Inlet", GU = "Straits", LP = "Straits", RK = "Stra
                  BB = "Straits", R8 = "Straits")              # baseline region for each site
 vars <- c("S_lab", "T_lab", "dDIC")
 
-#---- Regional seasonal baselines: R-station round means by region ----------------
+#---- Regional seasonal baselines: R-station round means by region (all rounds) -----
+# Including round 1 gives the late-April kelp samples a baseline from their own survey.
 base <- aggregate(ref[vars], by = list(Region = as.character(ref$Region), Round = ref$Round),
                   FUN = mean, na.rm = TRUE)
 base$Date <- as.Date(tapply(ref$Date, ref$Round, mean)[as.character(base$Round)], origin = "1970-01-01")
