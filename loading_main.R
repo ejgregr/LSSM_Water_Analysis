@@ -30,9 +30,9 @@ uninstalled.packages <- required.packages[!(required.packages %in% installed.pac
 # install any packages that are required and not currently installed
 if(length(uninstalled.packages)) install.packages(uninstalled.packages)
 
-# require all necessary packages
-lapply(required.packages, require, character.only = TRUE)
-#lapply(required.packages, library, character.only = TRUE)
+# require all necessary packages - don't need to see messages
+invisible( lapply(required.packages, require, character.only = TRUE) )
+
 getRversion()
 
 # Clear environment and get today's date (for saving files)
@@ -57,7 +57,7 @@ edate <- "2025-09-15" # The day before mooring recovery
 
 #=== LOAD Previously Saved Observational data ===
 # LOAD 2025 observational data, including PAR/DLI estimates.
-input_path <- file.path(results_dir, "kelp_project_data_2026_11_24.RData" )
+input_path <- file.path(results_dir, "kelp_project_data_2026_12_01.RData" )
 load(input_path)
 
 
@@ -125,25 +125,26 @@ str( disc_data )
 df_names <- c( "tides", "CO2_foc", "CO2_ref", 
                "DST_foc1", "DST_foc2", "DST_ref1", "DST_ref2", 
                "mdot_foc", "mdot_ref", 
-               "DLI_df", "PAR_df", "disc_data" )
+               "DLI_df", "PAR_df", "disc_data", "precision" )
 
-save(list = df_names, file = file.path(results_dir, "/kelp_project_data_2026_11_24.RData"))
+save(list = df_names, file = file.path(results_dir, "/kelp_project_data_2026_12_01.RData"))
 
 # when was a file created ... 
-file.info(file.path(results_dir, "/kelp_project_data_2026_11_09.RData"))$mtime
+file.info(file.path(results_dir, "/kelp_project_data_2026_12_01.RData"))$mtime
 
-
-#head(DST_focal1)
-#head(mdot_ref_dat)
 
 
 # Write documentation PDF from Markdown
 
-outname <- paste0("Broughton_Water_Analysis_", tooday) 
-rmarkdown::render(
-  "water_chemistry_report.Rmd",
-  output_format = 'pdf_document',
-  output_dir    = results_dir,
-  output_file = outname
-)
+#outname <- paste0("Broughton_Water_Analysis_", tooday) 
+#rmarkdown::render(
+#  "water_chemistry_report.Rmd",
+#  output_format = 'pdf_document',
+#  output_dir    = results_dir,
+#  output_file = outname
+#)
+
+
+
+### FIN
 
