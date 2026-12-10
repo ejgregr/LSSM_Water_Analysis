@@ -379,6 +379,18 @@ print(cmp, row.names = FALSE, digits = 2)
 # CP and R1 (open basins) carry Knight Inlet group water. R9 and R1 are warmer than their own
 # regions with no dDIC difference: same source water held longer and warmed.
 
+#--- For the above section, how far apart are the kelp bed samples being interpolated ... 
+#---- Time span of the baseline interpolation for kelp-site visits
+sd_ <- sort(unique(base$Date))                       # survey mid-dates
+i   <- findInterval(k$Date, sd_)                     # survey before each visit
+k$Gap     <- as.numeric(sd_[pmin(i + 1, length(sd_))] - sd_[pmax(i, 1)])   # days between bracketing surveys
+k$Nearest <- sapply(k$Date, function(d) min(abs(as.numeric(d - sd_))))     # days to nearest survey
+k$Gap[i == 0 | i == length(sd_)] <- NA               # outside survey range: no interpolation (rule = 2)
+
+summary(k$Gap); summary(k$Nearest)
+table(Outside = is.na(k$Gap))
+
+
 
 #----  Appendix A1: Port Hardy weather for comparison with the regional means ----
 # Summary of the comparison:
@@ -409,29 +421,51 @@ wxd <- data.frame(
   Obs_hours  = as.numeric(tapply(wx$Obs,   wx$Date, sum)),
   Max_wind   = as.numeric(tapply(wx$WIND_SPEED, wx$Date, max,  na.rm = TRUE)),   # km/h, hourly mean
   Mean_wind  = as.numeric(tapply(wx$WIND_SPEED, wx$Date, mean, na.rm = TRUE)))
-wxd <- wxd[wxd$Date >= as.Date("2025-05-01") & wxd$Date <= as.Date("2025-09-20"), ]
 
-#--- Plot: rain hours, peak wind, regional salinity and dDIC, with sampling rounds marked
+#--- x-axis from the sampling surveys: a few days before the first to a few after the last
+#--- Plot: rain hours, peak wind, then regional salinity, temperature and dDIC
 rd <- as.Date(tapply(ref$Date, ref$Round, mean), origin = "1970-01-01")
-xl <- range(wxd$Date)
+xl <- c(min(rd) - 5, max(rd) + 3)
+wxd <- wxd[wxd$Date >= xl[1] & wxd$Date <= xl[2], ]
+vlab <- c(S_lab = "Salinity", T_lab = "Temperature (\u00B0C)", dDIC = "\u0394DIC (\u00B5mol/kg)")
 
-op <- par(mfrow = c(4, 1), mar = c(0.5, 5, 0.5, 1), oma = c(3, 0, 2, 0),
-          mgp = c(3, 0.7, 0), tcl = -0.3, cex.axis = 1.1, cex.lab = 1.2)
+op <- par(mfrow = c(5, 1), mar = c(0.5, 5, 0.5, 1), oma = c(3, 0, 2, 0),
+          mgp = c(3, 0.7, 0), tcl = -0.3, cex.axis = 1.2, cex.lab = 1.3, xaxs = "i")
+
 plot(wxd$Date, wxd$Rain_hours, type = "h", lwd = 3, col = "grey40", xlim = xl, xaxt = "n",
      xlab = "", ylab = "Rain (hours/day)")
 abline(v = rd, lty = 3, col = "grey70")
+
 plot(wxd$Date, wxd$Max_wind, type = "h", lwd = 3, col = "grey40", xlim = xl, xaxt = "n",
      xlab = "", ylab = "Peak wind (km/h)")
 abline(v = rd, lty = 3, col = "grey70")
-for (v in c("S_lab", "dDIC")) {
+
+for (v in names(vlab)) {
   tab <- tapply(r[[v]], list(r$Round, r$Region), mean, na.rm = TRUE)
   matplot(rd[rownames(tab)], tab, type = "b", pch = 16, lty = 1, col = cols, xlim = xl,
-          xaxt = "n", xlab = "", ylab = ifelse(v == "S_lab", "Salinity", "ΔDIC (µmol/kg)"))
+          xaxt = "n", xlab = "", ylab = vlab[v])
   abline(v = rd, lty = 3, col = "grey70")
-  if (v == "dDIC") { abline(h = 0, lty = 3); axis.Date(1, xl) }
+  if (v == "S_lab") legend("bottomleft", names(cols), col = cols, pch = 16, lty = 1,
+                           bty = "n", cex = 1.1)
+  if (v == "dDIC") {
+    abline(h = 0, lty = 3)
+    axis.Date(1, at = seq(as.Date("2025-05-01"), xl[2], by = "month"), format = "%b")
+  }
 }
 mtext("Port Hardy weather and regional means", outer = TRUE, font = 2, cex = 1.2)
 par(op)
 
+
+#--- Tried the above with O2 added, but drop in saturation in Sept likely tied to 
+# biofouling. Keeping the code to translate DO (mg/l) to % saturation. 
+
+#--- Requires O2 solubility (mg/L) at 1 atm, Weiss (1970); Temp in °C, Sal in psu
+o2_sol <- function(Temp, Sal = 0) {
+  Tk <- (Temp + 273.15) / 100
+  lnC <- -173.4292 + 249.6339 / Tk + 143.3483 * log(Tk) - 21.8492 * Tk +
+    Sal * (-0.033096 + 0.014259 * Tk - 0.0017 * Tk^2)
+  exp(lnC) * 1.42905                                   # mL/L -> mg/L
+}
+mdot_ref$DO_sat <- 100 * mdot_ref$DO / o2_sol(mdot_ref$Temp)        # Sal = 0
 
 #----FIN. ----
